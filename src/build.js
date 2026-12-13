@@ -3,11 +3,7 @@ const app = require('./app.js');
 const css = fs.readFileSync(path.join(__dirname, 'style.css'), 'utf8');
 const js = fs.readFileSync(path.join(__dirname, 'app.js'), 'utf8');
 if (/<\/script|<!--/i.test(js) || /<\/style/i.test(css)) { console.error('unsafe closing tag in source'); process.exit(1); }
-fs.writeFileSync(path.join(__dirname, 'index.html'), app.buildDoc(css, app.toJson(app.DEFAULT_STATE), js));
-
-const js2 = js.replace('var STANDALONE = false;', 'var STANDALONE = true;');
-if (js2 === js) { console.error('flag missing'); process.exit(1); }
-fs.writeFileSync(path.join(__dirname, 'X1-Carbon-print-costing.html'), app.buildDoc(css, app.toJson(app.DEFAULT_STATE), js2));
+fs.writeFileSync(path.join(__dirname, '..', 'index.html'), app.buildDoc(css, app.toJson(app.DEFAULT_STATE), js));
 
 // Check the maths: 100 g of $30/kg filament, 4 h print, 10 min labour.
 const c = app.compute(app.DEFAULT_STATE, { rows: [{ fid: 'f1', grams: '100' }], h: '4', m: '0', labourMin: '10', extras: '', qty: '1', markup: '' });

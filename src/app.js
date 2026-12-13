@@ -1,14 +1,13 @@
 
 'use strict';
 var TITLE = 'X1 Carbon print costing';
-var STANDALONE = false;
 
-/* The whole page is rebuilt from these three pieces every time shared data is saved. */
+/* The page is assembled from these three pieces by build.js. */
 function buildDoc(css, json, js) {
   return '<!DOCTYPE html>\n<html lang="en"><head>\n<meta charset="utf-8">\n' +
     '<meta name="viewport" content="width=device-width, initial-scale=1">\n' +
     '<title>' + TITLE + '</title>\n' +
-    '<meta name="claude:search" content="A phone calculator that works out what a 3D print costs on a Bambu Lab X1 Carbon. Enter filament grams and print time to see filament, electricity, printer wear, failed-print allowance, labour and a sell price with markup. Keeps a shared log of costed prints and editable rates and filament prices. Also called a 3D printing cost calculator or print quote tool.">\n' +
+    '<meta name="description" content="Works out what a 3D print costs on a Bambu Lab X1 Carbon, with sell prices at 10, 15 and 20 percent markup.">\n' +
     '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;display=swap">\n' +
     '<style id="css">' + css + '</style>\n</head><body>\n<div id="root"></div>\n' +
     '<script type="application/json" id="state">' + json + '<\/script>\n' +
@@ -70,7 +69,7 @@ function start() {
   if (!state || !state.rates) state = JSON.parse(JSON.stringify(DEFAULT_STATE));
   var local = readLocal('x1c-state'), sync = '';
   if (local && local.rates && (local.rev || 0) > (state.rev || 0)) {
-    state = local; sync = STANDALONE ? '' : 'This phone has changes that are not shared yet. They go up with your next save.';
+    state = local;
   }
   if (!state.filaments || !state.filaments.length) state.filaments = JSON.parse(JSON.stringify(DEFAULT_STATE.filaments));
   if (!state.log) state.log = [];
@@ -82,22 +81,14 @@ function start() {
   if (!draft || !draft.rows || !draft.rows.length) draft = blankDraft();
   function keepDraft() { writeLocal('x1c-draft', draft); }
 
-  var artP = (window.claude && typeof window.claude.use === 'function') ? window.claude.use('artifact') : Promise.resolve(null);
   var syncEl = null;
   function setSync(t) { sync = t; if (syncEl) syncEl.textContent = t; }
 
   function commit() {
     state.rev = (state.rev || 0) + 1;
     writeLocal('x1c-state', state);
-    sync = STANDALONE ? 'Saved on this device.' : 'Saving…';
+    sync = 'Saved on this device.';
     render();
-    if (STANDALONE) return;
-    Promise.resolve(artP).then(function (a) {
-      if (!a) { setSync('Saved on this phone only. Sharing was not available just now.'); return; }
-      return a.publish(buildDoc(css, toJson(state), js)).then(function () { setSync('Saved for everyone who opens this page.'); });
-    }).catch(function (e) {
-      setSync('Saved on this phone only (' + ((e && (e.code || e.message)) || 'could not share') + ').');
-    });
   }
 
   function h(tag, attrs) {
