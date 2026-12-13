@@ -17,9 +17,9 @@ function buildDoc(css, json, js) {
 var DEFAULT_STATE = {
   v: 1, rev: 0,
   rates: { kwh: 0.42, wStd: 105, wHot: 150, printerCost: 2000, lifeHours: 5000, maint: 0.1, labour: 20, fail: 10, markup: 15 },
-  hr: 1,
+  hr: 2,
   filaments: [
-    { id: 'f0', name: 'BIQU PLA-HR', price: 45, spool: 1000, hot: false },
+    { id: 'f0', name: 'BIQU PLA-HR', price: 146, spool: 1000, hot: false },
     { id: 'f1', name: 'PLA Basic', price: 30, spool: 1000, hot: false },
     { id: 'f2', name: 'PLA Matte', price: 30, spool: 1000, hot: false },
     { id: 'f3', name: 'PETG', price: 30, spool: 1000, hot: false },
@@ -38,7 +38,7 @@ var CAT = [
     ['TPU 95A HF', 60], ['TPU for AMS', 60], ['TPU 85A', 70], ['TPU 90A', 70], ['PA6-CF', 66, 1000, 1], ['PA6-GF', 60, 1000, 1], ['PAHT-CF', 77, 1000, 1],
     ['PET-CF', 69, 1000, 1], ['PPA-CF', 150, 750, 1], ['PPS-CF', 190, 750, 1], ['Support for PLA/PETG', 70, 500], ['Support for PLA', 50, 500],
     ['Support for PA/PET', 60, 500, 1], ['PVA', 70, 500]]],
-  ['BIQU', [['PLA-HR', 45], ['PLA', 25], ['PETG', 25]]],
+  ['BIQU', [['PLA-HR', 146], ['PLA', 25], ['PETG', 25]]],
   ['eSun', [['PLA+', 24.5], ['PLA Basic', 23], ['PLA Silk', 30], ['PLA Matte', 27], ['PETG', 25], ['ABS+', 25, 1000, 1], ['ASA', 33, 1000, 1], ['TPU 95A', 35], ['PLA-CF', 45]]],
   ['Elegoo', [['PLA', 19.95], ['PLA+', 22.95], ['Rapid PLA+', 23], ['Silk PLA', 26], ['Rapid PETG', 20], ['ABS', 22, 1000, 1], ['ASA', 25, 1000, 1], ['TPU 95A', 30]]],
   ['Sunlu', [['PLA', 22], ['PLA+', 24], ['PLA Matte', 24], ['Silk PLA', 28], ['PETG', 22], ['ABS', 24, 1000, 1], ['TPU', 32]]],
@@ -105,11 +105,12 @@ function start() {
   if (!state.log) state.log = [];
   state.filaments.forEach(function (f) { if (!num(f.spool)) f.spool = 1000; });
   var addedHr = false;
-  if (!state.hr) {
-    state.hr = 1;
-    if (!state.filaments.some(function (f) { return f.name === 'BIQU PLA-HR'; })) {
-      state.filaments.unshift({ id: 'f0', name: 'BIQU PLA-HR', price: 45, spool: 1000, hot: false }); addedHr = true;
-    }
+  if ((state.hr || 0) < 2) {
+    var hrF = null;
+    state.filaments.forEach(function (f) { if (f.name === 'BIQU PLA-HR') hrF = f; });
+    if (!hrF && !state.hr) { state.filaments.unshift({ id: 'f0', name: 'BIQU PLA-HR', price: 146, spool: 1000, hot: false }); addedHr = true; }
+    else if (hrF && num(hrF.price) === 45) hrF.price = 146;
+    state.hr = 2;
     writeLocal('x1c-state', state);
   }
   function saveQuiet() { state.rev = (state.rev || 0) + 1; writeLocal('x1c-state', state); }
