@@ -70,10 +70,14 @@ button.sell{display:flex;flex-direction:column;align-items:center;gap:6px;paddin
 button.sell b{font-size:13.5px;font-weight:600}
 button.sell span{font:600 17px/1 var(--display);font-variant-numeric:tabular-nums}
 button.sell[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.frowjob{display:flex;flex-direction:column;gap:8px;padding-bottom:12px;border-bottom:1px dashed var(--line)}
+.row2{display:grid;grid-template-columns:minmax(0,1fr) 40px;gap:8px;align-items:end}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+label.full{grid-column:1/-1}
 </style>
 </head><body>
 <div id="root"></div>
-<script type="application/json" id="state">{"v":1,"rev":0,"rates":{"kwh":0.42,"wStd":105,"wHot":150,"printerCost":2000,"lifeHours":5000,"maint":0.1,"labour":20,"fail":10,"markup":15},"filaments":[{"id":"f1","name":"PLA Basic","price":30,"hot":false},{"id":"f2","name":"PLA Matte","price":30,"hot":false},{"id":"f3","name":"PETG","price":30,"hot":false},{"id":"f4","name":"ABS","price":33,"hot":true}],"log":[]}</script>
+<script type="application/json" id="state">{"v":1,"rev":0,"rates":{"kwh":0.42,"wStd":105,"wHot":150,"printerCost":2000,"lifeHours":5000,"maint":0.1,"labour":20,"fail":10,"markup":15},"hr":1,"filaments":[{"id":"f0","name":"BIQU PLA-HR","price":45,"spool":1000,"hot":false},{"id":"f1","name":"PLA Basic","price":30,"spool":1000,"hot":false},{"id":"f2","name":"PLA Matte","price":30,"spool":1000,"hot":false},{"id":"f3","name":"PETG","price":30,"spool":1000,"hot":false},{"id":"f4","name":"ABS","price":33,"spool":1000,"hot":true}],"log":[]}</script>
 <script id="app">
 'use strict';
 var TITLE = 'X1 Carbon print costing';
@@ -93,14 +97,43 @@ function buildDoc(css, json, js) {
 var DEFAULT_STATE = {
   v: 1, rev: 0,
   rates: { kwh: 0.42, wStd: 105, wHot: 150, printerCost: 2000, lifeHours: 5000, maint: 0.1, labour: 20, fail: 10, markup: 15 },
+  hr: 1,
   filaments: [
-    { id: 'f1', name: 'PLA Basic', price: 30, hot: false },
-    { id: 'f2', name: 'PLA Matte', price: 30, hot: false },
-    { id: 'f3', name: 'PETG', price: 30, hot: false },
-    { id: 'f4', name: 'ABS', price: 33, hot: true }
+    { id: 'f0', name: 'BIQU PLA-HR', price: 45, spool: 1000, hot: false },
+    { id: 'f1', name: 'PLA Basic', price: 30, spool: 1000, hot: false },
+    { id: 'f2', name: 'PLA Matte', price: 30, spool: 1000, hot: false },
+    { id: 'f3', name: 'PETG', price: 30, spool: 1000, hot: false },
+    { id: 'f4', name: 'ABS', price: 33, spool: 1000, hot: true }
   ],
   log: []
 };
+
+/* Filament catalogue: [brand, [[name, guide price in AUD, spool grams, hot material], ...], no brand prefix].
+   The prices are only a starting guide. The real price is whatever was paid for the spool. */
+var CAT = [
+  ['Bambu Lab', [['PLA Basic', 23.99], ['PLA Matte', 23.99], ['PLA Silk+', 23.99], ['PLA Translucent', 30], ['PLA Pure', 28], ['PLA Tough+', 35],
+    ['PLA Basic Gradient', 39], ['PLA Galaxy', 40], ['PLA Sparkle', 40], ['PLA Metal', 40], ['PLA Marble', 40], ['PLA Glow', 44], ['PLA Wood', 39],
+    ['PLA Aero', 60], ['PLA-CF', 49], ['PETG Basic', 21.99], ['PETG HF', 21.99], ['PETG Matte', 21.99], ['PETG Translucent', 24], ['PETG-CF', 49],
+    ['ABS', 36, 1000, 1], ['ABS-GF', 46, 1000, 1], ['ASA', 46, 1000, 1], ['ASA-CF', 57, 1000, 1], ['ASA Aero', 84, 1000, 1], ['PC', 60, 1000, 1], ['PC FR', 70, 1000, 1],
+    ['TPU 95A HF', 60], ['TPU for AMS', 60], ['TPU 85A', 70], ['TPU 90A', 70], ['PA6-CF', 66, 1000, 1], ['PA6-GF', 60, 1000, 1], ['PAHT-CF', 77, 1000, 1],
+    ['PET-CF', 69, 1000, 1], ['PPA-CF', 150, 750, 1], ['PPS-CF', 190, 750, 1], ['Support for PLA/PETG', 70, 500], ['Support for PLA', 50, 500],
+    ['Support for PA/PET', 60, 500, 1], ['PVA', 70, 500]]],
+  ['BIQU', [['PLA-HR', 45], ['PLA', 25], ['PETG', 25]]],
+  ['eSun', [['PLA+', 24.5], ['PLA Basic', 23], ['PLA Silk', 30], ['PLA Matte', 27], ['PETG', 25], ['ABS+', 25, 1000, 1], ['ASA', 33, 1000, 1], ['TPU 95A', 35], ['PLA-CF', 45]]],
+  ['Elegoo', [['PLA', 19.95], ['PLA+', 22.95], ['Rapid PLA+', 23], ['Silk PLA', 26], ['Rapid PETG', 20], ['ABS', 22, 1000, 1], ['ASA', 25, 1000, 1], ['TPU 95A', 30]]],
+  ['Sunlu', [['PLA', 22], ['PLA+', 24], ['PLA Matte', 24], ['Silk PLA', 28], ['PETG', 22], ['ABS', 24, 1000, 1], ['TPU', 32]]],
+  ['Polymaker', [['PolyLite PLA', 33], ['PolyTerra PLA', 30], ['Panchroma Matte PLA', 30], ['PolyLite PETG', 33], ['PolyLite ABS', 33, 1000, 1],
+    ['PolyLite ASA', 40, 1000, 1], ['PolyMax PLA', 55, 750], ['PolyFlex TPU95', 55, 750], ['Fiberon PA6-CF', 110, 500, 1]]],
+  ['Creality', [['Hyper PLA', 36], ['Ender PLA', 25], ['Hyper PLA-CF', 48], ['CR-PETG', 27], ['Hyper ABS', 35, 1000, 1]]],
+  ['Siddament', [['PLA', 25], ['PLA Matte', 27], ['PETG', 25], ['ABS', 28, 1000, 1], ['ASA', 35, 1000, 1], ['TPU', 38]]],
+  ['Prusament', [['PLA', 55], ['PETG', 55], ['ASA', 60, 850, 1], ['PC Blend', 90, 970, 1]]],
+  ['Overture', [['PLA', 28], ['PLA Matte', 30], ['PETG', 28], ['TPU', 38]]],
+  ['Kingroon', [['PLA', 18], ['PETG', 18]]],
+  ['Anycubic', [['PLA', 22], ['PLA+', 24], ['PETG', 24]]],
+  ['3DFillies', [['PLA+', 25], ['PETG', 25], ['ABS', 27, 1000, 1]]],
+  ['Any brand', [['PLA', 25], ['PLA+', 26], ['Silk PLA', 30], ['Matte PLA', 27], ['Wood PLA', 38], ['Glow PLA', 38], ['PLA-CF', 48], ['PETG', 25], ['PETG-CF', 48],
+    ['ABS', 28, 1000, 1], ['ASA', 35, 1000, 1], ['TPU', 38], ['Nylon (PA)', 70, 1000, 1], ['PC', 60, 1000, 1], ['PVA', 70, 500], ['HIPS', 35, 1000, 1]], true]
+];
 
 function num(v) { v = parseFloat(String(v == null ? '' : v).replace(',', '.')); return isFinite(v) && v > 0 ? v : 0; }
 function toJson(s) { return JSON.stringify(s).replace(/</g, '\\u003c'); }
@@ -114,9 +147,10 @@ function compute(s, j) {
     s.filaments.forEach(function (x) { if (x.id === row.fid) f = x; });
     if (!f) f = s.filaments[0];
     if (!f || !g) return;
-    filament += g * num(f.price) / 1000; grams += g;
+    var perKg = num(f.price) / (num(f.spool) || 1000) * 1000;
+    filament += g * perKg / 1000; grams += g;
     if (f.hot) hot = true;
-    parts.push({ g: g, price: num(f.price), name: f.name });
+    parts.push({ g: g, price: perKg, name: f.name });
   });
   var watts = hot ? num(r.wHot) : num(r.wStd);
   var kwh = hours * watts / 1000, power = kwh * num(r.kwh);
@@ -149,12 +183,30 @@ function start() {
   }
   if (!state.filaments || !state.filaments.length) state.filaments = JSON.parse(JSON.stringify(DEFAULT_STATE.filaments));
   if (!state.log) state.log = [];
+  state.filaments.forEach(function (f) { if (!num(f.spool)) f.spool = 1000; });
+  var addedHr = false;
+  if (!state.hr) {
+    state.hr = 1;
+    if (!state.filaments.some(function (f) { return f.name === 'BIQU PLA-HR'; })) {
+      state.filaments.unshift({ id: 'f0', name: 'BIQU PLA-HR', price: 45, spool: 1000, hot: false }); addedHr = true;
+    }
+    writeLocal('x1c-state', state);
+  }
+  function saveQuiet() { state.rev = (state.rev || 0) + 1; writeLocal('x1c-state', state); }
+  function filById(id) { var r = null; state.filaments.forEach(function (x) { if (x.id === id) r = x; }); return r; }
+  function addFil(name, price, spool, hot) {
+    var hit = null; state.filaments.forEach(function (x) { if (x.name === name) hit = x; });
+    if (hit) return hit.id;
+    var f = { id: 'f' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: name, price: price, spool: spool, hot: hot };
+    state.filaments.push(f); saveQuiet(); return f.id;
+  }
 
   function blankDraft(keep) {
     return { name: '', rows: [{ fid: keep || state.filaments[0].id, grams: '' }], h: '', m: '', labourMin: '10', extras: '', qty: '1', markup: '' };
   }
   var draft = readLocal('x1c-draft');
   if (!draft || !draft.rows || !draft.rows.length) draft = blankDraft();
+  if (addedHr && draft.rows.length === 1 && !num(draft.rows[0].grams)) draft.rows[0].fid = 'f0';
   function keepDraft() { writeLocal('x1c-draft', draft); }
 
   var syncEl = null;
@@ -226,16 +278,28 @@ function start() {
   function viewCost() {
     function ch(fn) { return function (v) { fn(v); keepDraft(); updateTotals(); }; }
     var rows = draft.rows.map(function (row, i) {
-      var sel = h('select', { id: 'fil-' + i, onchange: function () { row.fid = sel.value; keepDraft(); updateTotals(); } },
-        state.filaments.map(function (f) { return h('option', { value: f.id }, f.name + ' ($' + trim(num(f.price), 2) + '/kg)'); }));
-      var known = state.filaments.some(function (f) { return f.id === row.fid; });
-      if (!known) row.fid = state.filaments[0].id;
+      var f = filById(row.fid); if (!f) { f = state.filaments[0]; row.fid = f.id; }
+      var sel = h('select', { id: 'fil-' + i, onchange: function () {
+        var v = sel.value, p, c;
+        if (v === 'new') row.fid = addFil('My filament ' + (state.filaments.length + 1), 30, 1000, false);
+        else if (v.slice(0, 2) === 'c:') { p = v.split(':'); c = CAT[+p[1]][1][+p[2]]; row.fid = addFil((CAT[+p[1]][2] ? '' : CAT[+p[1]][0] + ' ') + c[0], c[1], c[2] || 1000, !!c[3]); }
+        else row.fid = v;
+        keepDraft(); render();
+      } },
+        h('optgroup', { label: 'My filaments' }, state.filaments.map(function (x) { return h('option', { value: x.id }, x.name); })),
+        CAT.map(function (g, gi) { return h('optgroup', { label: g[0] }, g[1].map(function (c, ci) { return h('option', { value: 'c:' + gi + ':' + ci }, (g[2] ? '' : g[0] + ' ') + c[0]); })); }),
+        h('optgroup', { label: 'Not listed' }, h('option', { value: 'new' }, 'Other (add my own)')));
       sel.value = row.fid;
-      return h('div', { class: 'row' },
-        h('label', { class: 'f', for: 'fil-' + i }, i ? 'Filament ' + (i + 1) : 'Filament', h('div', { class: 'inwrap' }, sel)),
-        field('Used', 'g-' + i, row.grams, { unit: 'g', on: ch(function (v) { row.grams = v; }) }),
-        h('button', { class: 'x', type: 'button', 'aria-label': 'Remove this filament', disabled: draft.rows.length < 2,
-          onclick: function () { draft.rows.splice(i, 1); keepDraft(); render(); } }, '×'));
+      function setF(key) { return function (v) { f[key] = v; saveQuiet(); updateTotals(); }; }
+      return h('div', { class: 'frowjob' },
+        h('div', { class: 'row2' },
+          h('label', { class: 'f', for: 'fil-' + i }, i ? 'Filament ' + (i + 1) : 'Filament', h('div', { class: 'inwrap' }, sel)),
+          h('button', { class: 'x', type: 'button', 'aria-label': 'Remove this filament', disabled: draft.rows.length < 2,
+            onclick: function () { draft.rows.splice(i, 1); keepDraft(); render(); } }, '\u00d7')),
+        h('div', { class: 'grid3' },
+          field('Used', 'g-' + i, row.grams, { unit: 'g', on: ch(function (v) { row.grams = v; }) }),
+          field('Spool price', 'p-' + i, f.price, { pre: '$', on: setF('price') }),
+          field('Spool size', 's-' + i, f.spool, { unit: 'g', on: setF('spool') })));
     });
     totalsEl = h('div', { class: 'card' });
     sellBtns = SELL.map(function (p) {
@@ -258,6 +322,7 @@ function start() {
         h('div', { class: 'grid2' },
           field('Print time', 'job-h', draft.h, { unit: 'h', on: ch(function (x) { draft.h = x; }) }),
           field('and', 'job-m', draft.m, { unit: 'min', on: ch(function (x) { draft.m = x; }) })),
+        h('p', { class: 'hint' }, 'Pick the filament, then type the spool price from your receipt and the spool weight. The app remembers it for that filament. The prices it starts with are only a guide.'),
         h('p', { class: 'hint' }, 'Bambu Studio shows the grams for each filament and the total time after you slice. Bambu Handy shows them on the finished print.')),
       h('div', { class: 'card' }, h('h2', null, 'The job'),
         h('div', { class: 'grid2' },
@@ -312,9 +377,11 @@ function start() {
       filBox.replaceChildren.apply(filBox, w.filaments.map(function (f, i) {
         var cb = h('input', { type: 'checkbox', id: 'fh-' + i, onchange: function () { f.hot = cb.checked; } });
         cb.checked = !!f.hot;
-        return h('div', { class: 'frow' },
-          field('Filament name', 'fn-' + i, f.name, { text: true, ph: 'PLA Basic', on: function (v) { f.name = v; } }),
-          field('Price', 'fp-' + i, f.price, { pre: '$', unit: '/kg', on: function (v) { f.price = v; } }),
+        var nf = field('Filament name', 'fn-' + i, f.name, { text: true, ph: 'PLA Basic', on: function (v) { f.name = v; } });
+        nf.className = 'f full';
+        return h('div', { class: 'frow' }, nf,
+          field('Spool price', 'fp-' + i, f.price, { pre: '$', on: function (v) { f.price = v; } }),
+          field('Spool size', 'fs-' + i, f.spool, { unit: 'g', on: function (v) { f.spool = v; } }),
           h('div', { class: 'meta' },
             h('label', { class: 'check', for: 'fh-' + i }, cb, 'Hot material (ABS, ASA, PC)'),
             h('button', { class: 'small', type: 'button', disabled: w.filaments.length < 2, onclick: function () { w.filaments.splice(i, 1); drawFil(); } }, 'Remove')));
@@ -337,12 +404,12 @@ function start() {
         h('div', { class: 'grid2' }, rf('Your time', 'labour', { pre: '$', unit: '/h' }), rf('Usual markup', 'markup', { unit: '%' }))),
       h('div', { class: 'card' }, h('h2', null, 'Filaments'), filBox,
         h('button', { class: 'ghost', type: 'button', onclick: function () {
-          w.filaments.push({ id: 'f' + Date.now().toString(36), name: '', price: 30, hot: false }); drawFil();
+          w.filaments.push({ id: 'f' + Date.now().toString(36), name: '', price: 30, spool: 1000, hot: false }); drawFil();
         } }, '+ Add a filament')),
       h('button', { class: 'primary', type: 'button', onclick: function () {
         var k; for (k in w.rates) state.rates[k] = num(w.rates[k]);
         var fl = w.filaments.filter(function (f) { return String(f.name || '').trim(); })
-          .map(function (f) { return { id: f.id, name: String(f.name).trim().slice(0, 40), price: num(f.price), hot: !!f.hot }; });
+          .map(function (f) { return { id: f.id, name: String(f.name).trim().slice(0, 40), price: num(f.price), spool: num(f.spool) || 1000, hot: !!f.hot }; });
         if (fl.length) state.filaments = fl;
         commit();
       } }, 'Save rates'));

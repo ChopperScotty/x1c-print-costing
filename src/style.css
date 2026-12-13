@@ -63,3 +63,7 @@ button.sell{display:flex;flex-direction:column;align-items:center;gap:6px;paddin
 button.sell b{font-size:13.5px;font-weight:600}
 button.sell span{font:600 17px/1 var(--display);font-variant-numeric:tabular-nums}
 button.sell[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.frowjob{display:flex;flex-direction:column;gap:8px;padding-bottom:12px;border-bottom:1px dashed var(--line)}
+.row2{display:grid;grid-template-columns:minmax(0,1fr) 40px;gap:8px;align-items:end}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+label.full{grid-column:1/-1}
