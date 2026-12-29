@@ -166,6 +166,45 @@ function compute(s, j) {
     markup: markup, price: price, qty: qty, costEach: total / qty, priceEach: price / qty };
 }
 
+/* Backup file: the rates, filaments and log from one device, as plain text. */
+function makeBackup(s, ts) {
+  return JSON.stringify({ app: 'x1c-print-costing', v: 1, ts: ts, rates: s.rates, filaments: s.filaments, log: s.log }, null, 1);
+}
+function amount(v) { return typeof v === 'number' && isFinite(v) && v >= 0 ? v : 0; }
+function words(v, max) { return typeof v === 'string' || typeof v === 'number' ? String(v).trim().slice(0, max) : ''; }
+/* Reads a backup file and keeps only what the app understands. Returns null if it is not one of ours. */
+function readBackup(text) {
+  var b; try { b = JSON.parse(text); } catch (e) { return null; }
+  if (!b || b.app !== 'x1c-print-costing' || b.v !== 1 || !b.rates || !Array.isArray(b.filaments) || !Array.isArray(b.log)) return null;
+  var rates = {}, k;
+  for (k in DEFAULT_STATE.rates) if (b.rates[k] != null) rates[k] = num(b.rates[k]);
+  return { ts: amount(b.ts), rates: rates,
+    filaments: b.filaments.filter(function (f) { return f && words(f.name, 40); }).map(function (f) {
+      return { id: words(f.id, 40), name: words(f.name, 40), price: num(f.price), spool: num(f.spool) || 1000, hot: !!f.hot }; }),
+    log: b.log.filter(function (e) { return e && words(e.id, 40); }).map(function (e) {
+      return { id: words(e.id, 40), name: words(e.name, 200) || 'Untitled print', ts: Math.min(amount(e.ts), 8.64e15), grams: amount(e.grams), mins: amount(e.mins),
+        qty: amount(e.qty) || 1, cost: amount(e.cost), price: amount(e.price) }; }) };
+}
+/* Log entries in the backup that this device does not have. */
+function newPrints(s, b) {
+  var seen = {}; s.log.forEach(function (e) { seen['#' + e.id] = 1; });
+  return b.log.filter(function (e) { if (seen['#' + e.id]) return false; seen['#' + e.id] = 1; return true; });
+}
+/* Loading never deletes anything. Prints are added, and with useRates the backup's rates and filament prices win. */
+function mergeBackup(s, b, useRates) {
+  var out = JSON.parse(JSON.stringify(s)), k;
+  out.log = out.log.concat(newPrints(s, b)).sort(function (x, y) { return y.ts - x.ts; });
+  if (!useRates) return out;
+  for (k in b.rates) out.rates[k] = b.rates[k];
+  b.filaments.forEach(function (f, i) {
+    var same = null, taken = !f.id;
+    out.filaments.forEach(function (x) { if (x.name === f.name) same = x; if (x.id === f.id) taken = true; });
+    if (same) { same.price = f.price; same.spool = f.spool; same.hot = f.hot; return; }
+    out.filaments.push({ id: taken ? 'f' + Date.now().toString(36) + 'b' + i : f.id, name: f.name, price: f.price, spool: f.spool, hot: f.hot });
+  });
+  return out;
+}
+
 function start() {
   var css = document.getElementById('css').textContent;
   var js = document.getElementById('app').textContent;
@@ -352,6 +391,61 @@ function start() {
     return v;
   }
 
+  function day(ts) { return new Date(ts).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }); }
+  function plural(n, w) { return n + ' ' + w + (n === 1 ? '' : 's'); }
+
+  var loaded = null, backupMsg = '';
+  function saveBackup() {
+    var now = Date.now(), d = new Date(now), two = function (n) { return (n < 10 ? '0' : '') + n; };
+    var name = 'print-costing-backup-' + d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()) + '.json';
+    var file = new File([makeBackup(state, now)], name, { type: 'application/json' });
+    function done(msg) { writeLocal('x1c-backup', { ts: now }); backupMsg = msg; render(); }
+    function download() {
+      var url = URL.createObjectURL(file), a = h('a', { href: url, download: name });
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+      done('Backup sent to your downloads: ' + name);
+    }
+    /* iPad and iPhone: the Share sheet, which can save to Files or send it on. Elsewhere: an ordinary download. */
+    if (navigator.maxTouchPoints > 0 && navigator.canShare && navigator.canShare({ files: [file] })) {
+      navigator.share({ files: [file] }).then(function () { done('Backup shared: ' + name); }, function (e) {
+        if (e && e.name === 'AbortError') { backupMsg = 'No backup made. The Share sheet was closed.'; render(); } else download();
+      });
+    } else download();
+  }
+  function finishLoad(useRates) {
+    var n = newPrints(state, loaded).length, before = state;
+    state = mergeBackup(state, loaded, useRates);
+    state.rev = (state.rev || 0) + 1;
+    if (!writeLocal('x1c-state', state)) { state = before; backupMsg = 'Not loaded. This device would not store it.'; render(); return; }
+    if (useRates) pendingRates = null;
+    loaded = null;
+    backupMsg = 'Loaded. ' + plural(n, 'print') + ' added' + (useRates ? ', and the rates and filament prices now match the backup.' : '. Rates were left alone.');
+    render();
+  }
+  function backupCard() {
+    var last = readLocal('x1c-backup');
+    var pick = h('input', { type: 'file', id: 'backup-file', hidden: true, 'aria-label': 'Backup file', onchange: function () {
+      var f = pick.files[0]; if (!f) return;
+      f.text().then(readBackup, function () { return null; }).then(function (b) {
+        loaded = b; backupMsg = b ? '' : 'That file is not a backup from this app. Nothing was changed.'; render();
+      });
+    } });
+    var n = loaded ? newPrints(state, loaded).length : 0;
+    return h('div', { class: 'card' }, h('h2', null, 'Backup'),
+      h('p', { class: 'hint' }, 'The log and rates are kept only on this device. Save a backup file somewhere safe, or load it on another device to copy them across. Last backup: ' + (last && last.ts ? day(last.ts) : 'never') + '.'),
+      loaded ? [
+        h('p', { class: 'note' }, 'Backup from ' + day(loaded.ts) + ': ' + plural(loaded.log.length, 'print') + ', ' + n + ' not on this device, and ' + plural(loaded.filaments.length, 'filament') + '. Nothing on this device is deleted.' +
+          (pendingRates ? ' Taking its rates also drops your unsaved changes on the Rates screen.' : '')),
+        h('button', { class: 'primary', type: 'button', onclick: function () { finishLoad(true); } }, 'Add prints and use its rates'),
+        h('button', { type: 'button', disabled: !n, onclick: function () { finishLoad(false); } }, 'Add prints only'),
+        h('button', { type: 'button', onclick: function () { loaded = null; render(); } }, 'Cancel')
+      ] : h('div', { class: 'grid2' },
+        h('button', { class: 'primary', type: 'button', onclick: saveBackup }, 'Save a backup'),
+        h('button', { type: 'button', onclick: function () { pick.click(); } }, 'Load a backup')),
+      pick, h('p', { class: 'hint', role: 'status' }, backupMsg));
+  }
+
   function viewLog() {
     var tc = 0, tp = 0;
     state.log.forEach(function (e) { tc += e.cost; tp += e.price; });
@@ -361,10 +455,9 @@ function start() {
         if (!armed) { armed = true; del.textContent = 'Tap again to delete'; return; }
         state.log = state.log.filter(function (x) { return x.id !== e.id; }); commit();
       } }, 'Delete');
-      var d = new Date(e.ts);
       return h('div', { class: 'entry' },
         h('div', null, h('div', { class: 'nm' }, e.name),
-          h('div', { class: 'hint' }, d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) + ' · ' + trim(e.grams, 1) + ' g · ' +
+          h('div', { class: 'hint' }, day(e.ts) + ' · ' + trim(e.grams, 1) + ' g · ' +
             Math.floor(e.mins / 60) + 'h ' + (e.mins % 60) + 'm' + (e.qty > 1 ? ' · ' + e.qty + ' items' : ''))),
         h('div', { class: 'right' }, h('div', { class: 'nums' }, h('div', null, 'Cost ' + money(e.cost)), h('div', { class: 'hint' }, 'Sell ' + money(e.price))), del));
     });
@@ -375,7 +468,8 @@ function start() {
           line('Total cost', null, money(tc)),
           line('Total at sell price', null, money(tp), 'sum sell'))),
       h('div', { class: 'card' }, h('h2', null, 'Print log'),
-        list.length ? h('div', null, list) : h('p', { class: 'hint' }, 'Nothing saved yet. Cost a print, then tap Save to log.')));
+        list.length ? h('div', null, list) : h('p', { class: 'hint' }, 'Nothing saved yet. Cost a print, then tap Save to log.')),
+      backupCard());
   }
 
   function viewRates() {
@@ -457,7 +551,8 @@ function start() {
   render();
 }
 
-if (typeof module !== 'undefined' && module.exports) module.exports = { buildDoc: buildDoc, DEFAULT_STATE: DEFAULT_STATE, compute: compute, toJson: toJson };
+if (typeof module !== 'undefined' && module.exports) module.exports = { buildDoc: buildDoc, DEFAULT_STATE: DEFAULT_STATE, compute: compute, toJson: toJson,
+  makeBackup: makeBackup, readBackup: readBackup, mergeBackup: mergeBackup };
 else start();
 </script>
 </body></html>

@@ -14,5 +14,18 @@ const ok2 = hot.watts === 150 && near(hot.kwh, 0.375) && near(hot.costEach, hot.
 const st3 = JSON.parse(JSON.stringify(app.DEFAULT_STATE)); const f1 = st3.filaments.find(f => f.id === 'f1'); f1.price = '35'; f1.spool = '500';
 const c3 = app.compute(st3, { rows: [{ fid: 'f1', grams: '100' }], h: '0', m: '0' });
 const ok3 = near(c3.filament, 7);
+// Check a backup survives the round trip, adds prints without duplicates, and turns away other files.
+const print = (id, ts) => ({ id, name: 'Print ' + id, ts, grams: 10, mins: 60, qty: 1, cost: 2, price: 2.3 });
+const a = JSON.parse(JSON.stringify(app.DEFAULT_STATE)), b = JSON.parse(JSON.stringify(app.DEFAULT_STATE));
+a.log = [print('p2', 2), print('p1', 1)]; a.rates.labour = 40; a.filaments[0].price = 120; a.filaments.push({ id: 'f1', name: 'Mine', price: 50, spool: 500, hot: true });
+b.log = [print('p3', 3), print('p1', 1)]; b.rates.labour = 25;
+const bk = app.readBackup(app.makeBackup(a, 5));
+const m1 = app.mergeBackup(b, bk, true), m2 = app.mergeBackup(b, bk, false), mine = m1.filaments.find(f => f.name === 'Mine');
+const ids = m1.filaments.map(f => f.id);
+const ok4 = m1.log.map(e => e.id).join() === 'p3,p2,p1' && m1.rates.labour === 40 && m1.filaments[0].price === 120 && mine.spool === 500 && mine.hot && new Set(ids).size === ids.length &&
+  m2.log.length === 3 && m2.rates.labour === 25 && m2.filaments[0].price === 146 && b.log.length === 2 &&
+  JSON.stringify(app.mergeBackup(m1, bk, true)) === JSON.stringify(m1) &&
+  app.readBackup('nope') === null && app.readBackup('{}') === null && app.readBackup('null') === null;
+console.log(ok4 ? 'backup ok' : 'BACKUP FAIL');
 console.log(ok && ok2 && ok3 ? 'maths ok' : 'MATHS FAIL', c.total.toFixed(4), c.price.toFixed(4));
-process.exit(ok && ok2 && ok3 ? 0 : 1);
+process.exit(ok && ok2 && ok3 && ok4 ? 0 : 1);
