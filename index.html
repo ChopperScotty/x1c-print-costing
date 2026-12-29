@@ -172,7 +172,7 @@ function start() {
   var root = document.getElementById('root');
 
   function readLocal(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
-  function writeLocal(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+  function writeLocal(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
 
   var state;
   try { state = JSON.parse(document.getElementById('state').textContent); } catch (e) { state = null; }
@@ -193,13 +193,18 @@ function start() {
     state.hr = 2;
     writeLocal('x1c-state', state);
   }
-  function saveQuiet() { state.rev = (state.rev || 0) + 1; writeLocal('x1c-state', state); }
+  var NOT_SAVED = 'NOT saved. This device would not store it, so it will be gone when the app closes.';
+  /* Edits on the Rates screen that have not been saved yet. Kept so that changing screens does not lose them. */
+  var pendingRates = null;
+  function saveQuiet() { state.rev = (state.rev || 0) + 1; if (!writeLocal('x1c-state', state)) setSync(NOT_SAVED); }
   function filById(id) { var r = null; state.filaments.forEach(function (x) { if (x.id === id) r = x; }); return r; }
   function addFil(name, price, spool, hot) {
     var hit = null; state.filaments.forEach(function (x) { if (x.name === name) hit = x; });
     if (hit) return hit.id;
     var f = { id: 'f' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: name, price: price, spool: spool, hot: hot };
-    state.filaments.push(f); saveQuiet(); return f.id;
+    state.filaments.push(f);
+    if (pendingRates) pendingRates.filaments.push(JSON.parse(JSON.stringify(f)));
+    saveQuiet(); return f.id;
   }
 
   function blankDraft(keep) {
@@ -215,8 +220,7 @@ function start() {
 
   function commit() {
     state.rev = (state.rev || 0) + 1;
-    writeLocal('x1c-state', state);
-    sync = 'Saved on this device.';
+    sync = writeLocal('x1c-state', state) ? 'Saved on this device.' : NOT_SAVED;
     render();
   }
 
@@ -279,7 +283,12 @@ function start() {
   function viewCost() {
     function ch(fn) { return function (v) { fn(v); keepDraft(); updateTotals(); }; }
     var rows = draft.rows.map(function (row, i) {
-      var f = filById(row.fid); if (!f) { f = state.filaments[0]; row.fid = f.id; }
+      var f = filById(row.fid); if (!f) {
+        /* This filament was removed on the Rates screen. Clear the grams so the print is not costed at another filament's price. */
+        f = state.filaments[0]; row.fid = f.id;
+        if (num(row.grams)) { row.grams = ''; setSync('A filament in this print was removed. Pick one and type the grams again.'); }
+        keepDraft();
+      }
       var sel = h('select', { id: 'fil-' + i, onchange: function () {
         var v = sel.value, p, c;
         if (v === 'new') row.fid = addFil('My filament ' + (state.filaments.length + 1), 30, 1000, false);
@@ -291,7 +300,11 @@ function start() {
         CAT.map(function (g, gi) { return h('optgroup', { label: g[0] }, g[1].map(function (c, ci) { return h('option', { value: 'c:' + gi + ':' + ci }, (g[2] ? '' : g[0] + ' ') + c[0]); })); }),
         h('optgroup', { label: 'Not listed' }, h('option', { value: 'new' }, 'Other (add my own)')));
       sel.value = row.fid;
-      function setF(key) { return function (v) { f[key] = v; saveQuiet(); updateTotals(); }; }
+      function setF(key) { return function (v) {
+        f[key] = v;
+        if (pendingRates) pendingRates.filaments.forEach(function (x) { if (x.id === f.id) x[key] = v; });
+        saveQuiet(); updateTotals();
+      }; }
       return h('div', { class: 'frowjob' },
         h('div', { class: 'row2' },
           h('label', { class: 'f', for: 'fil-' + i }, i ? 'Filament ' + (i + 1) : 'Filament', h('div', { class: 'inwrap' }, sel)),
@@ -312,10 +325,10 @@ function start() {
       var c = compute(state, draft); if (!(c.total > 0)) return;
       state.log.unshift({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: (draft.name || '').trim() || 'Untitled print',
         ts: Date.now(), grams: c.grams, mins: Math.round(c.hours * 60), qty: c.qty, cost: Math.round(c.total * 100) / 100, price: Math.round(c.price * 100) / 100 });
-      state.log = state.log.slice(0, 300);
       draft = blankDraft(draft.rows[0].fid); keepDraft(); location.hash = 'log'; commit();
     } }, 'Save to log');
     var v = h('div', { class: 'stack' },
+      pendingRates ? h('p', { class: 'note' }, 'You have changes on the Rates screen that are not saved. This cost does not use them yet.') : null,
       h('div', { class: 'card' }, h('h2', null, 'The print'),
         field('Name', 'job-name', draft.name, { text: true, ph: 'Phone stand', on: function (x) { draft.name = x; keepDraft(); } }),
         rows,
@@ -366,7 +379,9 @@ function start() {
   }
 
   function viewRates() {
-    var w = JSON.parse(JSON.stringify({ rates: state.rates, filaments: state.filaments }));
+    var w = pendingRates || JSON.parse(JSON.stringify({ rates: state.rates, filaments: state.filaments }));
+    var undo = h('button', { type: 'button', disabled: !pendingRates, onclick: function () { pendingRates = null; render(); } }, 'Undo changes');
+    function touched() { pendingRates = w; undo.disabled = false; }
     var wearNote = h('p', { class: 'hint' });
     function wear() {
       var rate = (num(w.rates.lifeHours) ? num(w.rates.printerCost) / num(w.rates.lifeHours) : 0) + num(w.rates.maint);
@@ -385,11 +400,11 @@ function start() {
           field('Spool size', 'fs-' + i, f.spool, { unit: 'g', on: function (v) { f.spool = v; } }),
           h('div', { class: 'meta' },
             h('label', { class: 'check', for: 'fh-' + i }, cb, 'Hot material (ABS, ASA, PC)'),
-            h('button', { class: 'small', type: 'button', disabled: w.filaments.length < 2, onclick: function () { w.filaments.splice(i, 1); drawFil(); } }, 'Remove')));
+            h('button', { class: 'small', type: 'button', disabled: w.filaments.length < 2, onclick: function () { w.filaments.splice(i, 1); touched(); drawFil(); } }, 'Remove')));
       }));
     }
     drawFil(); wear();
-    return h('div', { class: 'stack' },
+    return h('div', { class: 'stack', oninput: touched },
       h('p', { class: 'note' }, 'The starting numbers are examples. Change them to what you really pay, then tap Save rates.'),
       h('div', { class: 'card' }, h('h2', null, 'Power'),
         rf('Electricity price', 'kwh', { pre: '$', unit: '/kWh' }),
@@ -405,15 +420,16 @@ function start() {
         h('div', { class: 'grid2' }, rf('Your time', 'labour', { pre: '$', unit: '/h' }), rf('Usual markup', 'markup', { unit: '%' }))),
       h('div', { class: 'card' }, h('h2', null, 'Filaments'), filBox,
         h('button', { class: 'ghost', type: 'button', onclick: function () {
-          w.filaments.push({ id: 'f' + Date.now().toString(36), name: '', price: 30, spool: 1000, hot: false }); drawFil();
+          w.filaments.push({ id: 'f' + Date.now().toString(36), name: '', price: 30, spool: 1000, hot: false }); touched(); drawFil();
         } }, '+ Add a filament')),
-      h('button', { class: 'primary', type: 'button', onclick: function () {
+      h('div', { class: 'btns' }, h('button', { class: 'primary', type: 'button', onclick: function () {
         var k; for (k in w.rates) state.rates[k] = num(w.rates[k]);
         var fl = w.filaments.filter(function (f) { return String(f.name || '').trim(); })
           .map(function (f) { return { id: f.id, name: String(f.name).trim().slice(0, 40), price: num(f.price), spool: num(f.spool) || 1000, hot: !!f.hot }; });
         if (fl.length) state.filaments = fl;
+        pendingRates = null;
         commit();
-      } }, 'Save rates'));
+      } }, 'Save rates'), undo));
   }
 
   function render() {
